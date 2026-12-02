@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { chatWithWaguri, sanitizeGeminiHistory } from './services/geminiService.js';
+import { PROJECT_MODES } from './tools/index.js';
 import { requireAuth } from './middleware/auth.js';
 import dotenv from 'dotenv';
 import { createServer } from 'http';
@@ -142,6 +143,7 @@ io.on('connection', (socket) => {
             // Mendukung data berupa string atau objek (mengandung prompt, message, atau text)
             const prompt = typeof data === 'string' ? data : (data?.prompt || data?.message || data?.text);
             const attachment = typeof data === 'string' ? null : data?.attachment;
+            const projectMode = typeof data === 'string' ? undefined : (data?.projectMode || data?.project || data?.mode);
 
             // Ambil riwayat obrolan dari MongoDB (Server-side Persistence)
             let session = await ChatSession.findOne({ deviceId });
@@ -185,7 +187,7 @@ io.on('connection', (socket) => {
             }
 
             // Teruskan ke fungsi logika utama Gemini
-            const result = await chatWithWaguri(userParts, history);
+            const result = await chatWithWaguri(userParts, history, { projectMode });
 
             // Saring riwayat obrolan agar hanya menyimpan dialog percakapan teks bersih (anti-korupsi function calls)
             let newHistory = sanitizeGeminiHistory(result.history || []);
@@ -372,17 +374,26 @@ app.post('/api/upload-media', requireAuth, upload.single('file'), async (req, re
 // Middleware autentikasi untuk REST API
 app.use(requireAuth);
 
+// Endpoint daftar mode proyek untuk dropdown UI
+app.get('/api/projects', (req, res) => {
+    res.json({
+        status: 'success',
+        projects: PROJECT_MODES.map(({ id, label }) => ({ id, label }))
+    });
+});
+
 // Endpoint utama REST API tetap dipertahankan
 app.post('/api/chat', async (req, res) => {
     try {
-        const { prompt, history } = req.body;
+        const { prompt, history, projectMode, project, mode } = req.body;
+        const activeMode = projectMode || project || mode;
 
         if (!prompt) {
             return res.status(400).json({ error: "Prompt tidak boleh kosong" });
         }
 
-        console.log(`[REST] Menerima pesan: "${prompt}"`);
-        const result = await chatWithWaguri(prompt, history || []);
+        console.log(`[REST] Menerima pesan: "${prompt}" (mode: ${activeMode || 'all'})`);
+        const result = await chatWithWaguri(prompt, history || [], { projectMode: activeMode });
 
         // Perbarui pelacak token bulanan di MongoDB
         if (result.tokenUsage && result.tokenUsage.totalTokens) {

@@ -5,13 +5,14 @@ import { v4 as uuidv4 } from 'uuid';
 import { redisLogger } from './services/redisLogger.js';
 import { toolRegistry } from './handlers/toolRegistry.js';
 import { GitSync } from './handlers/gitSync.js';
+import { createCommerceRouter } from './routes/commerceMcp.js';
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 4000;
 
-app.use(cors());
+app.use(cors({ exposedHeaders: ['mcp-session-id'] }));
 app.use(express.json());
 
 // Inisialisasi koneksi Redis Logger ke nervous system Waguri
@@ -163,6 +164,9 @@ app.post('/message', async (req, res) => {
     }
 });
 
+// 4. Modular Streamable HTTP MCP Servers
+app.use('/mcp/commerce', createCommerceRouter());
+
 // Jalankan auto-sync Git saat boot jika ada repo yang dikonfigurasi
 if (process.env.TOOLS_GIT_REPO) {
     GitSync.syncRepo().catch(err => console.warn(`[GitSync] Auto-sync awal dilewati: ${err.message}`));
@@ -171,5 +175,6 @@ if (process.env.TOOLS_GIT_REPO) {
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`🚀 Waguri MCP Sandbox Server berjalan di port ${PORT}`);
     console.log(`📡 Endpoint SSE: http://0.0.0.0:${PORT}/sse`);
+    console.log(`🛒 Endpoint MCP Commerce: http://0.0.0.0:${PORT}/mcp/commerce`);
     console.log(`🛠️ Terdaftar ${toolRegistry.listTools().length} alat/tools bawaan.`);
 });

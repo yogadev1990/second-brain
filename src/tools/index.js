@@ -7,9 +7,18 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 
+export const PROJECT_MODES = [
+    { id: 'all', label: 'Semua Tools (Auto)', groups: null },
+    { id: 'general', label: 'Second Brain (Umum)', groups: ['memori', 'jadwal', 'keuangan', 'eksternal', 'android', 'sandbox'] },
+    { id: 'commerce', label: 'Revanda Commerce (Kedokteran Gigi)', groups: ['commerce', 'memori', 'eksternal'] },
+    { id: 'devops', label: 'DevOps & VPS', groups: ['vps', 'sandbox', 'memori'] },
+    { id: 'iot', label: 'IoT Kamar', groups: ['android', 'memori'] }
+];
+
 async function loadTools() {
     const declarations = [];
     const handlers = {};
+    const groupMap = {};
     const folders = ['vps', 'android', 'eksternal', 'memori', 'jadwal', 'keuangan'];
 
     console.log(`[Tools Registry] Memulai pemuatan alat-alat Waguri...`);
@@ -39,6 +48,7 @@ async function loadTools() {
                 if (toolModule.declaration && typeof toolModule.execute === 'function') {
                     declarations.push(toolModule.declaration);
                     handlers[toolModule.declaration.name] = toolModule.execute;
+                    groupMap[toolModule.declaration.name] = folder;
                     console.log(`✅ Alat terdaftar: ${toolModule.declaration.name} (${folder}/${file})`);
                 } else {
                     console.warn(`⚠️  Peringatan: ${folder}/${file} tidak memiliki export 'declaration' atau 'execute' yang valid.`);
@@ -56,13 +66,14 @@ async function loadTools() {
             const geminiDecl = McpClient.convertMcpSchemaToGemini(tool);
             declarations.push(geminiDecl);
             handlers[tool.name] = (args) => mcpClient.executeTool(tool.name, args);
-            console.log(`📦 Alat MCP terdaftar: ${tool.name} (MCP Sandbox)`);
+            groupMap[tool.name] = tool._projectGroup || 'sandbox';
+            console.log(`📦 Alat MCP terdaftar: ${tool.name} (${groupMap[tool.name]})`);
         }
     } catch (mcpErr) {
         console.warn(`[Tools Registry] Melewati pemuatan awal MCP tools: ${mcpErr.message}`);
     }
 
-    return { declarations, handlers };
+    return { declarations, handlers, groupMap };
 }
 
 // Top-level await diperbolehkan di ES Modules
@@ -72,6 +83,20 @@ const registry = await loadTools();
 // Ekspor registry yang akan disuntikkan ke Gemini
 export const toolDeclarations = registry.declarations;
 export const toolHandlers = registry.handlers;
+export const toolGroupMap = registry.groupMap;
+
+/**
+ * Memfilter deklarasi tools sesuai projectMode yang dipilih dari UI.
+ * @param {string} [projectMode='all']
+ */
+export function getToolsForProject(projectMode = 'all') {
+    const mode = PROJECT_MODES.find(m => m.id === projectMode);
+    if (!mode || !mode.groups) {
+        return toolDeclarations;
+    }
+    const allowed = new Set(mode.groups);
+    return toolDeclarations.filter(decl => allowed.has(toolGroupMap[decl.name] || 'sandbox'));
+}
 
 /**
  * Fungsi untuk memperbarui tools dari MCP Sandbox secara on-the-fly tanpa restart
@@ -88,6 +113,7 @@ export async function refreshMcpTools() {
                 toolDeclarations.push(geminiDecl);
             }
             toolHandlers[tool.name] = (args) => mcpClient.executeTool(tool.name, args);
+            toolGroupMap[tool.name] = tool._projectGroup || 'sandbox';
         }
         return { success: true, count: mcpTools.length };
     } catch (err) {

@@ -46,6 +46,12 @@ services:
       - REDIS_PORT=6379
       - TOOLS_GIT_REPO=${TOOLS_GIT_REPO:-}
       - GIT_BRANCH=${GIT_BRANCH:-main}
+      - COMMERCE_DB_HOST=${COMMERCE_DB_HOST:-mysql}
+      - COMMERCE_DB_PORT=${COMMERCE_DB_PORT:-3306}
+      - COMMERCE_DB_NAME=${COMMERCE_DB_NAME:-toramdb}
+      - COMMERCE_DB_USER=${COMMERCE_DB_USER:-root}
+      - COMMERCE_DB_PASSWORD=${COMMERCE_DB_PASSWORD:-root2005}
+      - COMMERCE_DB_PREFIX=${COMMERCE_DB_PREFIX:-blw_}
     volumes:
       - mcp-workspace:/workspace
       - waguri-media-data:/app/public/media
@@ -56,6 +62,7 @@ services:
           cpus: '1.0'
     networks:
       - waguri-internal
+      - proxy-network
     depends_on:
       redis:
         condition: service_healthy

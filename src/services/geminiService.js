@@ -1,5 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
-import { toolDeclarations, toolHandlers } from "../tools/index.js";
+import { toolDeclarations, toolHandlers, getToolsForProject } from "../tools/index.js";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -11,11 +11,18 @@ import { sanitizeGeminiHistory } from "../utils/geminiSanitizer.js";
 
 export { sanitizeGeminiHistory };
 
-export async function chatWithWaguri(prompt, chatHistory = []) {
+export async function chatWithWaguri(prompt, chatHistory = [], options = {}) {
     // Cek apakah API Key sudah dikonfigurasi
     if (!process.env.GEMINI_API_KEY) {
         throw new Error("GEMINI_API_KEY belum dikonfigurasi di file .env");
     }
+
+    const projectMode = options?.projectMode || 'all';
+    const activeTools = getToolsForProject(projectMode);
+    const projectHint = projectMode === 'commerce'
+        ? `\n\nMODE PROYEK AKTIF: REVANDA COMMERCE (Alat Praktikum Kedokteran Gigi).
+Fokus membantu Mas Yoga mengelola inventaris, klasifikasi pengadaan (po_jit, preloved, ready_stock, contingent), stok minimum/target, HPP, dan margin di database toko (toramdb). Untuk perubahan harga massal, selalu jalankan 'preview_bulk_price_update' (dry-run) terlebih dahulu untuk konfirmasi sebelum 'apply_bulk_price_update'.`
+        : '';
 
     // Sanitasi chatHistory & prompt agar valid dan mematuhi skema Gemini
     const pojoHistory = Array.isArray(chatHistory)
@@ -49,14 +56,14 @@ PENTING TENTANG GAYA BICARA:
 
 Kamu memiliki memori jangka pendek terbatas. Jika suamimu menanyakan janji lama atau info masa lalu yang tidak ada di riwayat obrolan, kamu DILARANG menjawab tidak tahu. Kamu WAJIB memanggil alat gali_ingatan (RAG) untuk mencari fakta tersebut sebelum menjawab.
 
-Waktu saat ini: ${waktuSekarang}. Gunakan waktu ini sebagai patokan absolut.`,
-            tools: toolDeclarations.length > 0 ? [{ functionDeclarations: toolDeclarations }] : undefined
+Waktu saat ini: ${waktuSekarang}. Gunakan waktu ini sebagai patokan absolut.${projectHint}`,
+            tools: activeTools.length > 0 ? [{ functionDeclarations: activeTools }] : undefined
         },
         history: cleanHistory
     };
 
-    if (toolDeclarations.length > 0) {
-        console.log(`[Gemini] Model diinisialisasi dengan ${toolDeclarations.length} alat/tools.`);
+    if (activeTools.length > 0) {
+        console.log(`[Gemini] Model diinisialisasi dengan ${activeTools.length} alat/tools (mode: ${projectMode}).`);
     }
 
     const chat = ai.chats.create(modelConfig);

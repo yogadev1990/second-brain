@@ -9,8 +9,26 @@ export class McpClient {
     constructor() {
         this.serverUrl = process.env.MCP_SERVER_URL || 'http://localhost:4000';
         this.toolsCache = [];
+        this.toolEndpointMap = new Map();
         this.isAvailable = false;
         this.lastChecked = null;
+    }
+
+    /**
+     * Parse respons Streamable HTTP (bisa berupa JSON langsung atau SSE `data: {...}`)
+     */
+    static parseStreamableResponse(rawData) {
+        if (rawData && typeof rawData === 'object') return rawData;
+        if (typeof rawData === 'string') {
+            const dataLine = rawData
+                .split(/\r?\n/)
+                .find(line => line.startsWith('data: '));
+            if (dataLine) {
+                return JSON.parse(dataLine.slice(6));
+            }
+            return JSON.parse(rawData);
+        }
+        return null;
     }
 
     /**
@@ -21,19 +39,29 @@ export class McpClient {
     static convertMcpSchemaToGemini(mcpTool) {
         const { name, description, inputSchema } = mcpTool;
 
+        const resolveType = (value) => {
+            if (value.type) return value.type.toUpperCase();
+            if (Array.isArray(value.anyOf) && value.anyOf.length > 0) {
+                const firstTyped = value.anyOf.find(v => v && v.type && v.type !== 'null');
+                if (firstTyped?.type) return firstTyped.type.toUpperCase();
+            }
+            return 'STRING';
+        };
+
         const convertProperties = (props = {}) => {
             const converted = {};
             for (const [key, value] of Object.entries(props)) {
+                const resolvedType = resolveType(value);
                 converted[key] = {
-                    type: (value.type || 'STRING').toUpperCase(),
+                    type: resolvedType,
                     description: value.description || ''
                 };
                 if (value.enum) {
                     converted[key].enum = value.enum;
                 }
-                if (value.type === 'array' && value.items) {
+                if (resolvedType === 'ARRAY' && value.items) {
                     converted[key].items = {
-                        type: (value.items.type || 'STRING').toUpperCase()
+                        type: resolveType(value.items)
                     };
                 }
             }
@@ -52,7 +80,43 @@ export class McpClient {
     }
 
     /**
-     * Ambil daftar tool dari MCP Sandbox Server
+     * Ambil daftar tool dari endpoint Streamable HTTP MCP (misal: /mcp/commerce)
+     */
+    async fetchStreamableTools(endpoint, groupName) {
+        const client = axios.create({
+            baseURL: this.serverUrl,
+            timeout: 5000
+        });
+
+        try {
+            const response = await client.post(endpoint, {
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'tools/list',
+                params: {}
+            }, {
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json, text/event-stream'
+                }
+            });
+
+            const payload = McpClient.parseStreamableResponse(response.data);
+            const tools = payload?.result?.tools;
+            if (Array.isArray(tools)) {
+                return tools.map(t => {
+                    this.toolEndpointMap.set(t.name, endpoint);
+                    return { ...t, _projectGroup: groupName, _mcpEndpoint: endpoint };
+                });
+            }
+        } catch (err) {
+            logger.warn(`⚠️ Gagal memuat tools dari ${endpoint}: ${err.message}`);
+        }
+        return [];
+    }
+
+    /**
+     * Ambil daftar tool dari MCP Sandbox Server (termasuk /mcp/commerce)
      */
     async fetchTools() {
         const client = axios.create({
@@ -60,15 +124,19 @@ export class McpClient {
             timeout: 5000
         });
 
+        let baseTools = [];
+
         try {
             // Coba ambil via endpoint REST cepat terlebih dahulu
             const response = await client.get('/tools');
             if (response.data && Array.isArray(response.data.tools)) {
-                this.toolsCache = response.data.tools;
+                baseTools = response.data.tools.map(t => {
+                    this.toolEndpointMap.set(t.name, '/tools/call');
+                    return { ...t, _projectGroup: 'sandbox' };
+                });
                 this.isAvailable = true;
                 this.lastChecked = new Date();
-                logger.info(`✅ Berhasil memuat ${this.toolsCache.length} tools dari MCP Sandbox.`);
-                return this.toolsCache;
+                logger.info(`✅ Berhasil memuat ${baseTools.length} tools dari MCP Sandbox.`);
             }
         } catch (err) {
             // Jika REST belum merespons, coba JSON-RPC standard
@@ -80,11 +148,13 @@ export class McpClient {
                     params: {}
                 });
                 if (rpcResponse.data?.result?.tools) {
-                    this.toolsCache = rpcResponse.data.result.tools;
+                    baseTools = rpcResponse.data.result.tools.map(t => {
+                        this.toolEndpointMap.set(t.name, '/tools/call');
+                        return { ...t, _projectGroup: 'sandbox' };
+                    });
                     this.isAvailable = true;
                     this.lastChecked = new Date();
-                    logger.info(`✅ Berhasil memuat ${this.toolsCache.length} tools dari MCP JSON-RPC.`);
-                    return this.toolsCache;
+                    logger.info(`✅ Berhasil memuat ${baseTools.length} tools dari MCP JSON-RPC.`);
                 }
             } catch (rpcErr) {
                 this.isAvailable = false;
@@ -93,11 +163,18 @@ export class McpClient {
             }
         }
 
-        return [];
+        // Muat juga tool dari modular Streamable HTTP MCP (/mcp/commerce)
+        const commerceTools = await this.fetchStreamableTools('/mcp/commerce', 'commerce');
+        if (commerceTools.length > 0) {
+            logger.info(`🛒 Berhasil memuat ${commerceTools.length} tools dari MCP Commerce (/mcp/commerce).`);
+        }
+
+        this.toolsCache = [...baseTools, ...commerceTools];
+        return this.toolsCache;
     }
 
     /**
-     * Eksekusi tool di dalam kontainer MCP Sandbox
+     * Eksekusi tool di dalam kontainer MCP Sandbox (otomatis routing ke /tools/call atau /mcp/commerce)
      * @param {string} toolName 
      * @param {object} args 
      */
@@ -107,25 +184,50 @@ export class McpClient {
             timeout: 130000 // 130s (mengizinkan eksekusi script sampai 120s)
         });
 
-        logger.info({ toolName, args }, `[MCP Client] Meneruskan eksekusi tool ke Sandbox...`);
+        const targetEndpoint = this.toolEndpointMap.get(toolName) || '/tools/call';
+        logger.info({ toolName, args, targetEndpoint }, `[MCP Client] Meneruskan eksekusi tool ke Sandbox...`);
 
         try {
-            const response = await client.post('/tools/call', {
-                name: toolName,
-                arguments: args
-            });
+            let responseData;
+            if (targetEndpoint.startsWith('/mcp/')) {
+                const rpcRes = await client.post(targetEndpoint, {
+                    jsonrpc: '2.0',
+                    id: Date.now(),
+                    method: 'tools/call',
+                    params: {
+                        name: toolName,
+                        arguments: args
+                    }
+                }, {
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json, text/event-stream'
+                    }
+                });
+                const parsed = McpClient.parseStreamableResponse(rpcRes.data);
+                if (parsed?.error) {
+                    throw new Error(parsed.error.message || 'MCP Streamable HTTP error');
+                }
+                responseData = parsed?.result;
+            } else {
+                const response = await client.post('/tools/call', {
+                    name: toolName,
+                    arguments: args
+                });
+                responseData = response.data;
+            }
 
-            const content = response.data?.content;
+            const content = responseData?.content;
             let resultData = null;
 
             if (Array.isArray(content) && content[0]?.text) {
                 try {
                     resultData = JSON.parse(content[0].text);
                 } catch (_) {
-                    resultData = { result: content[0].text, isError: response.data?.isError || false };
+                    resultData = { result: content[0].text, isError: responseData?.isError || false };
                 }
             } else {
-                resultData = response.data || { status: 'success' };
+                resultData = responseData || { status: 'success' };
             }
 
             // 1. Ekstraksi otomatis format standar MCP Image: { type: "image", data: "...", mimeType: "image/png" }
