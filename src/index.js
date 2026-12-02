@@ -419,7 +419,7 @@ app.post('/api/chat', async (req, res) => {
 });
 // Rute untuk memulai proses Login Google
 
-httpServer.listen(PORT, () => {
+httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`=====================================`);
     console.log(`🤖 Waguri AI Server berjalan di port ${PORT}`);
     console.log(`📡 REST API siap di http://localhost:${PORT}/api/chat`);
