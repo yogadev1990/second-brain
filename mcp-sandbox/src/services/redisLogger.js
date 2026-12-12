@@ -11,9 +11,17 @@ class RedisLogger {
         const host = process.env.REDIS_HOST || 'localhost';
         const port = process.env.REDIS_PORT || 6379;
         const url = `redis://${host}:${port}`;
+        const password = process.env.REDIS_PASSWORD || undefined;
 
         try {
-            this.client = createClient({ url });
+            this.client = createClient({
+                url,
+                password,
+                socket: {
+                    connectTimeout: 3000,
+                    reconnectStrategy: (retries) => (retries >= 2 ? false : 200)
+                }
+            });
             this.client.on('error', (err) => {
                 console.warn(`[RedisLogger] Redis offline/error (${err.message}). Logging ke console saja.`);
                 this.isConnected = false;

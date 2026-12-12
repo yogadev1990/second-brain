@@ -20,9 +20,10 @@ export class RedisEventBus {
         const host = process.env.REDIS_HOST || 'localhost';
         const port = Number(process.env.REDIS_PORT) || 6379;
         const url = `redis://${host}:${port}`;
+        const password = process.env.REDIS_PASSWORD || undefined;
 
-        this.pubClient = createClient({ url });
-        this.subClient = createClient({ url });
+        this.pubClient = createClient({ url, password });
+        this.subClient = createClient({ url, password });
         this.rpcPending = new Map();
         this.isConnected = false;
 
@@ -32,6 +33,7 @@ export class RedisEventBus {
 
     async init() {
         if (this.isConnected) return;
+        const password = process.env.REDIS_PASSWORD || undefined;
         const candidateHosts = [
             process.env.REDIS_HOST,
             'waguri-redis',
@@ -41,14 +43,22 @@ export class RedisEventBus {
         ].filter(Boolean);
 
         for (const host of [...new Set(candidateHosts)]) {
-            try {
-                const port = Number(process.env.REDIS_PORT) || 6379;
-                const url = `redis://${host}:${port}`;
-                const pub = createClient({ url });
-                const sub = createClient({ url });
-                pub.on('error', () => {});
-                sub.on('error', () => {});
+            const port = Number(process.env.REDIS_PORT) || 6379;
+            const url = `redis://${host}:${port}`;
+            const clientOptions = {
+                url,
+                password,
+                socket: {
+                    connectTimeout: 3000,
+                    reconnectStrategy: (retries) => (retries >= 1 ? false : 200)
+                }
+            };
+            const pub = createClient(clientOptions);
+            const sub = createClient(clientOptions);
+            pub.on('error', () => {});
+            sub.on('error', () => {});
 
+            try {
                 await pub.connect();
                 await sub.connect();
 
@@ -60,7 +70,9 @@ export class RedisEventBus {
                 logger.info({ host, port }, '✅ Hub Redis EventBus berhasil terhubung ke server.');
                 return;
             } catch (err) {
-                // Coba kandidat host berikutnya
+                logger.warn({ host, port, err: err?.message }, 'Gagal konek ke kandidat host Redis.');
+                try { if (pub.isOpen) await pub.disconnect(); } catch (_) {}
+                try { if (sub.isOpen) await sub.disconnect(); } catch (_) {}
             }
         }
         logger.warn('Redis belum siap atau tidak aktif di semua target host. Mode fallback aktif.');

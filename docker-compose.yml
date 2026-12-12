@@ -19,6 +19,7 @@ services:
       - NODE_ENV=production
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
       - MQTT_BROKER_URL=mqtt://mosquitto:1883
       - MCP_SERVER_URL=http://mcp-sandbox:4000
     depends_on:
@@ -44,6 +45,7 @@ services:
       - PORT=4000
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
       - TOOLS_GIT_REPO=${TOOLS_GIT_REPO:-}
       - GIT_BRANCH=${GIT_BRANCH:-main}
       - COMMERCE_DB_HOST=${COMMERCE_DB_HOST:-mysql}
@@ -71,10 +73,13 @@ services:
     image: redis:7.2-alpine
     container_name: waguri-redis
     restart: always
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    command: ["sh", "-c", "if [ -n \"$$REDIS_PASSWORD\" ]; then exec redis-server --requirepass \"$$REDIS_PASSWORD\"; else exec redis-server; fi"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "if [ -n \"$$REDIS_PASSWORD\" ]; then redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping; else redis-cli ping; fi"]
       interval: 10s
       timeout: 3s
       retries: 5

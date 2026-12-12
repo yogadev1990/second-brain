@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import Jadwal from '../models/Jadwal.js';
 import { chatWithWaguri } from '../services/geminiService.js';
+import { recordTokenUsage } from '../services/tokenTracker.js';
 
 export const initJantungKognitif = (io) => {
     // Jalankan setiap hari jam 08:00 pagi dan 16:00 sore (waktu server)
@@ -35,8 +36,9 @@ Berikut adalah rangkuman jadwal yang belum terpenuhi:
 ${rangkuman}
             `.trim();
 
-            // Panggil Gemini API
-            const result = await chatWithWaguri(hiddenPrompt, []);
+            // Panggil Gemini API (mode 'general' agar tidak memuat schema commerce/VPS yang tidak diperlukan)
+            const result = await chatWithWaguri(hiddenPrompt, [], { projectMode: 'general' });
+            await recordTokenUsage(result.tokenUsage, { source: 'cron' });
 
             // Eksekusi WebSocket: kirimkan balasan ke semua client
             // Jika Anda hanya ingin mengirim ke pengguna tertentu, Anda butuh manajemen socket_id

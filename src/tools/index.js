@@ -10,6 +10,7 @@ const __dirname = path.dirname(__filename);
 export const PROJECT_MODES = [
     { id: 'all', label: 'Semua Tools (Auto)', groups: null },
     { id: 'general', label: 'Second Brain (Umum)', groups: ['memori', 'jadwal', 'keuangan', 'eksternal', 'android', 'sandbox'] },
+    { id: 'planner', label: 'Planner & Strategist', groups: ['planner', 'memori', 'jadwal'] },
     { id: 'commerce', label: 'Revanda Commerce (Kedokteran Gigi)', groups: ['commerce', 'memori', 'eksternal'] },
     { id: 'devops', label: 'DevOps & VPS', groups: ['vps', 'sandbox', 'memori'] },
     { id: 'iot', label: 'IoT Kamar', groups: ['android', 'memori'] }
@@ -19,7 +20,7 @@ async function loadTools() {
     const declarations = [];
     const handlers = {};
     const groupMap = {};
-    const folders = ['vps', 'android', 'eksternal', 'memori', 'jadwal', 'keuangan'];
+    const folders = ['vps', 'android', 'eksternal', 'memori', 'jadwal', 'keuangan', 'planner'];
 
     console.log(`[Tools Registry] Memulai pemuatan alat-alat Waguri...`);
 

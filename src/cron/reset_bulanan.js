@@ -8,7 +8,12 @@ export function initResetBulanan() {
         try {
             await ServerMetrics.findOneAndUpdate(
                 { type: 'global' },
-                { monthlyTokenUsage: 0 },
+                {
+                    monthlyTokenUsage: 0,
+                    monthlyInputTokens: 0,
+                    monthlyOutputTokens: 0,
+                    monthlyCronTokens: 0
+                },
                 { upsert: true }
             );
             console.log(`[Cron Bulanan] Token bulanan berhasil di-reset ke 0.`);

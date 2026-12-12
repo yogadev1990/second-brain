@@ -23,16 +23,17 @@ RUN npm install --omit=dev
 # Salin source code server
 COPY src/ ./src/
 
-# Siapkan direktori workspace eksekusi sandbox
-RUN mkdir -p /workspace && chown -R node:node /workspace /app
+# Siapkan direktori workspace eksekusi sandbox dan Python venv di luar /workspace (agar tidak tertimpa volume)
+RUN mkdir -p /workspace /opt/venv && chown -R node:node /workspace /opt/venv /app
 
-# Inisialisasi Python virtual environment di /workspace/.venv dan pasang library standar
+# Inisialisasi Python virtual environment di /opt/venv dan pasang library standar
 USER node
-RUN python3 -m venv /workspace/.venv \
-    && /workspace/.venv/bin/pip install --no-cache-dir pillow matplotlib requests beautifulsoup4
+RUN python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir pillow matplotlib requests beautifulsoup4
 
 # Set environment PATH agar default menggunakan python venv
-ENV PATH="/workspace/.venv/bin:$PATH"
+ENV PATH="/opt/venv/bin:$PATH"
+ENV SANDBOX_VENV_DIR="/opt/venv"
 ENV NODE_ENV=production
 ENV PORT=4000
 ENV WORKSPACE_DIR=/workspace

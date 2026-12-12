@@ -48,22 +48,31 @@ export class McpClient {
             return 'STRING';
         };
 
+        const convertSchema = (value = {}) => {
+            const resolvedType = resolveType(value);
+            const node = {
+                type: resolvedType,
+                description: value.description || ''
+            };
+            if (value.enum) {
+                node.enum = value.enum;
+            }
+            if (resolvedType === 'OBJECT' && value.properties) {
+                node.properties = convertProperties(value.properties);
+                if (Array.isArray(value.required) && value.required.length > 0) {
+                    node.required = value.required;
+                }
+            }
+            if (resolvedType === 'ARRAY' && value.items) {
+                node.items = convertSchema(value.items);
+            }
+            return node;
+        };
+
         const convertProperties = (props = {}) => {
             const converted = {};
             for (const [key, value] of Object.entries(props)) {
-                const resolvedType = resolveType(value);
-                converted[key] = {
-                    type: resolvedType,
-                    description: value.description || ''
-                };
-                if (value.enum) {
-                    converted[key].enum = value.enum;
-                }
-                if (resolvedType === 'ARRAY' && value.items) {
-                    converted[key].items = {
-                        type: resolveType(value.items)
-                    };
-                }
+                converted[key] = convertSchema(value);
             }
             return converted;
         };

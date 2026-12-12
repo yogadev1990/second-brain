@@ -1,5 +1,6 @@
 import cron from 'node-cron';
 import { GoogleGenAI } from '@google/genai';
+import { recordTokenUsage } from '../../services/tokenTracker.js';
 import { execute as fetchWeather } from '../../tools/eksternal/cekCuaca.js';
 import { execute as fetchMarketNews } from '../../tools/keuangan/gali_berita_pasar.js';
 import Jadwal from '../../models/Jadwal.js';
@@ -69,6 +70,7 @@ Beri doa dan semangat untuk harinya secara tulus dan bersahaja. Buat ringkas, ha
             model: 'gemini-flash-latest',
             contents: prompt
         });
+        await recordTokenUsage(result.usageMetadata, { source: 'cron' });
 
         const briefingText = result.text || 'Selamat pagi, Mas Yoga... Semangat untuk hari ini ya. Semoga harinya lancar dan berkah.';
 

@@ -6,7 +6,16 @@ import { redisLogger } from '../services/redisLogger.js';
 
 const execAsync = promisify(exec);
 const WORKSPACE_DIR = process.env.WORKSPACE_DIR || path.resolve(process.cwd(), 'workspace');
+const VENV_DIR = process.env.SANDBOX_VENV_DIR || '/opt/venv';
 const MEDIA_DIR = process.env.MEDIA_DIR || (fs.existsSync('/app/public/media') ? '/app/public/media' : path.resolve(process.cwd(), '..', 'public', 'media'));
+
+function resolvePythonBin(binName) {
+    const optBin = path.join(VENV_DIR, 'bin', binName);
+    if (fs.existsSync(optBin)) return optBin;
+    const wsBin = path.join(WORKSPACE_DIR, '.venv', 'bin', binName);
+    if (fs.existsSync(wsBin)) return wsBin;
+    return binName;
+}
 
 // Pastikan direktori ada
 if (!fs.existsSync(WORKSPACE_DIR)) {
@@ -44,9 +53,8 @@ export class Executor {
                 }
                 cmd = `npm install --prefix "${WORKSPACE_DIR}" ${packageList}`;
             } else if (ecosystem.toLowerCase() === 'pip') {
-                // Gunakan venv python jika ada, atau fallback ke pip3
-                const venvPip = path.join(WORKSPACE_DIR, '.venv', 'bin', 'pip');
-                const pipExecutable = fs.existsSync(venvPip) ? venvPip : 'pip3';
+                // Gunakan venv python (/opt/venv atau workspace/.venv) jika ada, atau fallback ke pip3
+                const pipExecutable = resolvePythonBin('pip');
                 cmd = `${pipExecutable} install ${packageList}`;
             } else {
                 throw new Error(`Ecosystem '${ecosystem}' tidak didukung. Gunakan 'npm' atau 'pip'.`);
@@ -117,8 +125,7 @@ export class Executor {
                 filePath = path.join(WORKSPACE_DIR, `${tempFileName}.py`);
                 fs.writeFileSync(filePath, code, 'utf-8');
 
-                const venvPython = path.join(WORKSPACE_DIR, '.venv', 'bin', 'python3');
-                const pyExecutable = fs.existsSync(venvPython) ? venvPython : 'python3';
+                const pyExecutable = resolvePythonBin('python3');
                 cmd = `${pyExecutable} "${filePath}"`;
             } else if (lang === 'javascript' || lang === 'node' || lang === 'js') {
                 filePath = path.join(WORKSPACE_DIR, `${tempFileName}.mjs`);

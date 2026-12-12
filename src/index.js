@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { chatWithWaguri, sanitizeGeminiHistory } from './services/geminiService.js';
+import { recordTokenUsage } from './services/tokenTracker.js';
 import { PROJECT_MODES } from './tools/index.js';
 import { requireAuth } from './middleware/auth.js';
 import dotenv from 'dotenv';
@@ -83,13 +84,19 @@ async function gatherTelemetryData() {
     ]);
 
     const monthlyTokenUsage = metrics ? metrics.monthlyTokenUsage : 0;
+    const monthlyInputTokens = metrics ? (metrics.monthlyInputTokens || 0) : 0;
+    const monthlyOutputTokens = metrics ? (metrics.monthlyOutputTokens || 0) : 0;
+    const monthlyCronTokens = metrics ? (metrics.monthlyCronTokens || 0) : 0;
 
     return {
         system: {
             ramUsagePercent,
             cpuLoad,
             serverUptime,
-            monthlyTokenUsage
+            monthlyTokenUsage,
+            monthlyInputTokens,
+            monthlyOutputTokens,
+            monthlyCronTokens
         },
         cognitive: {
             totalTugasHariIni: totalTugas,
@@ -205,13 +212,7 @@ io.on('connection', (socket) => {
             await ChatSession.updateOne({ deviceId }, { $set: { history: newHistory } }, { upsert: true });
 
             // Perbarui pelacak token bulanan di MongoDB
-            if (result.tokenUsage && result.tokenUsage.totalTokens) {
-                await ServerMetrics.findOneAndUpdate(
-                    { type: 'global' },
-                    { $inc: { monthlyTokenUsage: result.tokenUsage.totalTokens } },
-                    { upsert: true }
-                );
-            }
+            await recordTokenUsage(result.tokenUsage, { source: 'chat' });
 
             // Kirimkan balasan kembali ke klien
             const replyPayload = {
@@ -396,13 +397,7 @@ app.post('/api/chat', async (req, res) => {
         const result = await chatWithWaguri(prompt, history || [], { projectMode: activeMode });
 
         // Perbarui pelacak token bulanan di MongoDB
-        if (result.tokenUsage && result.tokenUsage.totalTokens) {
-            await ServerMetrics.findOneAndUpdate(
-                { type: 'global' },
-                { $inc: { monthlyTokenUsage: result.tokenUsage.totalTokens } },
-                { upsert: true }
-            );
-        }
+        await recordTokenUsage(result.tokenUsage, { source: 'chat' });
 
         res.json({
             status: "success",

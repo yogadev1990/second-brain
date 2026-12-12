@@ -19,10 +19,14 @@ export async function chatWithWaguri(prompt, chatHistory = [], options = {}) {
 
     const projectMode = options?.projectMode || 'all';
     const activeTools = getToolsForProject(projectMode);
-    const projectHint = projectMode === 'commerce'
-        ? `\n\nMODE PROYEK AKTIF: REVANDA COMMERCE (Alat Praktikum Kedokteran Gigi).
-Fokus membantu Mas Yoga mengelola inventaris, klasifikasi pengadaan (po_jit, preloved, ready_stock, contingent), stok minimum/target, HPP, dan margin di database toko (toramdb). Untuk perubahan harga massal, selalu jalankan 'preview_bulk_price_update' (dry-run) terlebih dahulu untuk konfirmasi sebelum 'apply_bulk_price_update'.`
-        : '';
+    let projectHint = '';
+    if (projectMode === 'commerce') {
+        projectHint = `\n\nMODE PROYEK AKTIF: REVANDA COMMERCE (Alat Praktikum Kedokteran Gigi).
+Fokus membantu Mas Yoga mengelola inventaris, klasifikasi pengadaan (po_jit, preloved, ready_stock, contingent), stok minimum/target, HPP, dan margin di database toko (toramdb). Untuk perubahan harga massal, selalu jalankan 'preview_bulk_price_update' (dry-run) terlebih dahulu untuk konfirmasi sebelum 'apply_bulk_price_update'.`;
+    } else if (projectMode === 'planner') {
+        projectHint = `\n\nMODE PROYEK AKTIF: PLANNER & STRATEGIST.
+Fokus membantu Mas Yoga merencanakan, memprioritaskan, dan memecah tugas lintas proyek (revanda-commerce, second-brain, skripsi, dll.) secara ringkas dan hemat token. Gunakan 'list_project_tasks' untuk melihat backlog yang ada, 'upsert_project_task' untuk mencatat milestone/next action, dan 'tambah_jadwal' jika tugas perlu diblok di jadwal harian.`;
+    }
 
     // Sanitasi chatHistory & prompt agar valid dan mematuhi skema Gemini
     const pojoHistory = Array.isArray(chatHistory)
